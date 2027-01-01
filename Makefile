@@ -1,16 +1,28 @@
 .PHONY: dev
 dev:
-	reflex -g '*.go' -s -- wrangler dev
+	npx wrangler dev
 
 .PHONY: build
-build:
-	mkdir -p dist
-	GOOS=js GOARCH=wasm go build -o ./dist/app.wasm .
+build: clean
+	go tool workers-assets-gen
+	tinygo build -o ./build/app.wasm -target wasm -no-debug ./
 
-.PHONY: publish
-publish:
-	wrangler publish
+.PHONY: generate
+generate:
+	go generate ./...
+
+.PHONY: deploy
+deploy:
+	npx wrangler deploy
 
 .PHONY: init-db
 init-db:
-	wrangler d1 execute cfhat-chatdb --file=./schema.sql
+	npx wrangler d1 execute ChatDB --remote --file=./schema.sql
+
+.PHONY: init-db-local
+init-db-local:
+	npx wrangler d1 execute ChatDB --local --file=./schema.sql
+
+.PHONY: clean
+clean:
+	rm -rf ./build

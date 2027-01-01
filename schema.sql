@@ -7,5 +7,5 @@ CREATE TABLE "chat_message" (
     "message" TEXT NOT NULL,
     "created_at" INTEGER NOT NULL
 ) ;
-CREATE INDEX chat_message_created_at ON chat_message ("created_at");
+CREATE INDEX chat_message_created_at ON "chat_message" ("created_at");
 

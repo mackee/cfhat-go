@@ -1,28 +1,28 @@
 package main
 
 import (
-	"context"
 	"database/sql"
 	"embed"
+	"encoding/json"
 	"fmt"
-	"html/template"
+	"io"
 	"log"
 	"net/http"
 
-	"github.com/julienschmidt/httprouter"
-	"github.com/mackee/go-sqlla/v2"
-	"github.com/syumai/workers"
-	"github.com/syumai/workers/cloudflare/d1"
+	"github.com/mackee/go-sqlla/v3"
+	"github.com/syumai/workers-go"
+	"github.com/syumai/workers-go/cloudflare/d1"
 )
 
 //go:embed static
 var static embed.FS
 
 func main() {
-	router := httprouter.New()
-	router.POST("/message", wrapHandler(func(w http.ResponseWriter, req *http.Request, _ httprouter.Params) error {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("/message", wrapHandler(http.MethodPost, func(w http.ResponseWriter, req *http.Request) error {
 		ctx := req.Context()
-		db, err := connectDB(ctx)
+		db, err := connectDB()
 		if err != nil {
 			return fmt.Errorf("error connectDB: %w", err)
 		}
@@ -31,31 +31,28 @@ func main() {
 		if _, err := NewChatMessageSQL().Insert().
 			ValueMessage(message).
 			ExecContextWithoutSelect(ctx, db); err != nil {
-			return fmt.Errorf("error Insert chatJmessage: %w", err)
+			return fmt.Errorf("error Insert chat_message: %w", err)
 		}
 
 		http.Redirect(w, req, "/", http.StatusFound)
 		return nil
 	}))
-
-	router.GET("/", wrapHandler(func(w http.ResponseWriter, req *http.Request, _ httprouter.Params) error {
-		tmpl := template.Must(template.ParseFS(static, "static/index.html"))
-
+	mux.HandleFunc("/messages", wrapHandler(http.MethodGet, func(w http.ResponseWriter, req *http.Request) error {
 		ctx := req.Context()
-		db, err := connectDB(ctx)
+		db, err := connectDB()
 		if err != nil {
 			return fmt.Errorf("error connectDB: %w", err)
 		}
-
 		messages, err := NewChatMessageSQL().Select().
 			OrderByCreatedAt(sqlla.Desc).Limit(10).AllContext(ctx, db)
 		if err != nil {
 			return fmt.Errorf("error Select chat_message: %w", err)
 		}
 		type Message struct {
-			Message   string
-			CreatedAt string
+			Message   string `json:"message"`
+			CreatedAt string `json:"created_at"`
 		}
+
 		ms := make([]Message, len(messages))
 		for i, m := range messages {
 			ms[i] = Message{
@@ -64,33 +61,53 @@ func main() {
 			}
 		}
 
-		if err := tmpl.Execute(w, ms); err != nil {
-			return fmt.Errorf("error tmpl.Execute: %w", err)
+		d := struct {
+			Messages []Message `json:"messages"`
+		}{
+			Messages: ms,
 		}
 
+		if err := json.NewEncoder(w).Encode(d); err != nil {
+			return fmt.Errorf("error json.NewEncoder.Encode: %w", err)
+		}
+		return nil
+	}))
+	mux.HandleFunc("/", wrapHandler(http.MethodGet, func(w http.ResponseWriter, req *http.Request) error {
+		h, err := static.Open("static/index.html")
+		if err != nil {
+			return fmt.Errorf("error static.Open: %w", err)
+		}
+		w.Header().Add("Content-Type", "text/html")
+		if _, err := io.Copy(w, h); err != nil {
+			return fmt.Errorf("error io.Copy: %w", err)
+		}
 		return nil
 	}))
 
-	workers.Serve(router)
+	workers.Serve(mux)
 }
 
 func wrapHandler(
-	fn func(w http.ResponseWriter, req *http.Request, params httprouter.Params) error,
-) func(w http.ResponseWriter, req *http.Request, params httprouter.Params) {
-	return func(w http.ResponseWriter, req *http.Request, params httprouter.Params) {
-		if err := fn(w, req, params); err != nil {
+	method string,
+	fn func(w http.ResponseWriter, req *http.Request) error,
+) func(w http.ResponseWriter, req *http.Request) {
+	return func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != method {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if err := fn(w, req); err != nil {
 			log.Printf("error %s", err)
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		}
 	}
 }
 
-func connectDB(ctx context.Context) (*sql.DB, error) {
-	conn, err := d1.OpenConnector(ctx, "ChatDB")
+func connectDB() (*sql.DB, error) {
+	conn, err := d1.OpenConnector("ChatDB")
 	if err != nil {
 		return nil, fmt.Errorf("error d1.OpenConnector: %w", err)
 	}
 	db := sql.OpenDB(conn)
 	return db, nil
-
 }
