@@ -4,12 +4,13 @@ import (
 	"github.com/mackee/go-genddl/index"
 )
 
-//go:generate go run github.com/mackee/go-sqlla/v2/cmd/sqlla
-//go:generate go run github.com/mackee/go-genddl/cmd/genddl -outpath=./schema.sql -driver=sqlite3
+//go:generate go tool sqlla
+//go:generate go tool genddl -outpath=./schema.sql -driver=sqlite3
 
 type ChatMessageID int64
 
-// +table: chat_message
+//sqlla:table chat_message
+//genddl:table chat_message
 type ChatMessage struct {
 	ID        ChatMessageID `db:"id,primarykey,autoincrement"`
 	Message   string        `db:"message,text"`

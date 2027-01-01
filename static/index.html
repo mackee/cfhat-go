@@ -26,10 +26,24 @@
       </form>
       <hr>
       <ul class="list-group">
-        {{ range . }}
-        <li class="list-group-item">{{ .Message }} <small class="text-muted">{{ .CreatedAt }}</small></li>
-        {{ end }}
       </ul>
     </div>
+    <script type="text/javascript">
+      window.onload = async function() {
+        const res = await fetch('/messages');
+        const result = await res.json();
+        const ul = document.querySelector('ul');
+        result.messages.forEach(message => {
+          const li = document.createElement('li');
+          li.classList.add('list-group-item');
+          li.innerText = message.message;
+          const small = document.createElement('small');
+          small.classList.add('text-muted');
+          small.innerText = message.created_at;
+          li.appendChild(small);
+          ul.appendChild(li);
+        });
+      }
+    </script>
   </body>
 </html>
